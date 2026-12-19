@@ -1,0 +1,36 @@
+services:
+  mongo:
+    image: mongo:8.0
+    # Multi-document transactions require a replica set; a single node is enough.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Initiates the replica set on first start, then reports whether this node is primary.
+      test: >
+        mongosh --quiet --eval "
+        try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }
+        if (!db.hello().isWritablePrimary) quit(1)"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 5s
+
+  app:
+    build: .
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      MONGO_URI: mongodb://mongo:27018/gold_trading?replicaSet=rs0
+      GOLD_PRICE_PER_GRAM_RIAL: 75000000
+      SEED_ON_BOOT: "true"
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
